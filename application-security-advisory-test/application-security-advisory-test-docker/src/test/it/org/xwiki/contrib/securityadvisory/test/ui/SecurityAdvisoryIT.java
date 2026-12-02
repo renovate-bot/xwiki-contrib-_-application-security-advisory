@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import org.apache.commons.httpclient.HttpMethod;
+import org.apache.commons.httpclient.UsernamePasswordCredentials;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.xwiki.contrib.securityadvisory.test.po.SecurityAdvisoryEditPage;
@@ -37,6 +39,8 @@ import org.xwiki.livedata.test.po.TableLayoutElement;
 import org.xwiki.model.reference.DocumentReference;
 import org.xwiki.model.reference.SpaceReference;
 import org.xwiki.rest.model.jaxb.Object;
+import org.xwiki.rest.model.jaxb.Page;
+import org.xwiki.rest.resources.pages.PageResource;
 import org.xwiki.test.docker.junit5.TestReference;
 import org.xwiki.test.docker.junit5.UITest;
 import org.xwiki.test.ui.TestUtils;
@@ -123,6 +127,10 @@ class SecurityAdvisoryIT
     private static final String TITLE_COLUMN = "Page Title";
 
     private static final String STATUS_COLUMN = "status";
+
+    private static final List<String> CODE_SPACE = List.of("SecurityAdvisoryApplication", "Code");
+
+    private static final int UNAUTHORIZED = 401;
 
     /**
      * The advisory created by the first test and followed by the next ones.
@@ -270,6 +278,43 @@ class SecurityAdvisoryIT
         ViewPage rightsPage = new ViewPage();
         assertEquals("admin", rightsPage.getMetaDataValue("action"));
         assertEquals("SecurityAdvisoryApplication.SecurityEntries", rightsPage.getMetaDataValue("space"));
+    }
+
+    @Test
+    @Order(6)
+    void restrictConfigurationToAdministrators(TestUtils setup, TestReference testReference) throws Exception
+    {
+        setup.loginAsSuperAdmin();
+        String userName = testReference.getLastSpaceReference().getName() + "User";
+        String password = "pass";
+        setup.createUser(userName, password, null);
+
+        DocumentReference configuration = new DocumentReference("xwiki", CODE_SPACE, "Configuration");
+        DocumentReference macros = new DocumentReference("xwiki", CODE_SPACE, "SecurityAdvisoryMacros");
+        UsernamePasswordCredentials adminCredentials = setup.getDefaultCredentials();
+        setup.setDefaultCredentials(userName, password);
+        try {
+            // The configuration holds the GitHub tokens: only the administrators can view it.
+            assertEquals(UNAUTHORIZED, getStatus(setup.rest().executeGet(configuration)));
+
+            // The technical pages of the application stay visible, but only the administrators can edit them.
+            assertEquals(200, getStatus(setup.rest().executeGet(macros)));
+            Page page = setup.rest().page(macros);
+            page.setContent("Rewritten");
+            assertEquals(UNAUTHORIZED,
+                getStatus(setup.rest().executePut(PageResource.class, page, setup.rest().toElements(macros))));
+        } finally {
+            setup.setDefaultCredentials(adminCredentials);
+        }
+    }
+
+    private static int getStatus(HttpMethod method)
+    {
+        try {
+            return method.getStatusCode();
+        } finally {
+            method.releaseConnection();
+        }
     }
 
     private static void addImpactedPackage(TestUtils setup, DocumentReference advisory, String packageId,
