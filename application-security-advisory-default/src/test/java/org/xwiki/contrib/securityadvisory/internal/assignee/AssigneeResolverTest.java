@@ -179,7 +179,14 @@ class AssigneeResolverTest
     void resolveAssignee() throws Exception
     {
         UserReference author = mock(UserReference.class);
-        DocumentReference reference = saveAdvisoryDocument("Advisory", null).getDocumentReference();
+        UserReference previousAuthor = mock(UserReference.class);
+        XWikiDocument advisoryDocument = new XWikiDocument(advisoryReference("Advisory"));
+        advisoryDocument.newXObject(SecurityAdvisoryApplicationClassMandatoryDocumentInitializer.CLASS_REFERENCE,
+            this.oldcore.getXWikiContext());
+        advisoryDocument.getAuthors().setEffectiveMetadataAuthor(previousAuthor);
+        advisoryDocument.getAuthors().setOriginalMetadataAuthor(previousAuthor);
+        this.oldcore.getSpyXWiki().saveDocument(advisoryDocument, this.oldcore.getXWikiContext());
+        DocumentReference reference = advisoryDocument.getDocumentReference();
         registerAdvisory("Advisory", null, REPORTER, OANAT);
         when(this.userPropertyConverter.serialize(this.mappedUser, reference)).thenReturn("XWiki.oanat");
 
@@ -188,7 +195,10 @@ class AssigneeResolverTest
         assertEquals("XWiki.oanat", getAssignee("Advisory"));
         XWikiDocument document =
             this.oldcore.getSpyXWiki().getDocument(reference, this.oldcore.getXWikiContext());
-        assertEquals(author, document.getAuthors().getEffectiveMetadataAuthor());
+        // The user resolving the assignee is recorded as the one who made the change, but the objects of the
+        // advisory keep the rights of its previous effective metadata author.
+        assertEquals(author, document.getAuthors().getOriginalMetadataAuthor());
+        assertEquals(previousAuthor, document.getAuthors().getEffectiveMetadataAuthor());
     }
 
     @Test

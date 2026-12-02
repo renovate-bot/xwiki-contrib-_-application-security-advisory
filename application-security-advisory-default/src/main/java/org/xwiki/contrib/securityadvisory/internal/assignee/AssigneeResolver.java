@@ -32,7 +32,6 @@ import org.xwiki.contrib.securityadvisory.SecurityAdvisoriesManager;
 import org.xwiki.contrib.securityadvisory.SecurityAdvisory;
 import org.xwiki.contrib.securityadvisory.SecurityAdvisoryException;
 import org.xwiki.contrib.securityadvisory.internal.SecurityAdvisoryApplicationClassMandatoryDocumentInitializer;
-import org.xwiki.model.document.DocumentAuthors;
 import org.xwiki.model.reference.DocumentReference;
 import org.xwiki.model.reference.DocumentReferenceResolver;
 import org.xwiki.model.reference.EntityReferenceSerializer;
@@ -161,7 +160,8 @@ public class AssigneeResolver
      * yet and one of its external users has a mapping.
      *
      * @param advisoryReference the reference of the document holding the advisory
-     * @param author the user to record as author of the change
+     * @param author the user to record as author of the change, the effective metadata author of the advisory being
+     *     kept
      * @return {@code true} if the assignee has been set, {@code false} otherwise
      * @throws SecurityAdvisoryException in case of problem to load or save the advisory
      */
@@ -192,9 +192,9 @@ public class AssigneeResolver
             }
             advisoryObject.setLargeStringValue(
                 SecurityAdvisoryApplicationClassMandatoryDocumentInitializer.FIELD_ASSIGNEE, serializedAssignee);
-            DocumentAuthors authors = document.getAuthors();
-            authors.setOriginalMetadataAuthor(author);
-            authors.setEffectiveMetadataAuthor(author);
+            // Record the user as the one who made the change, but keep the effective metadata author: only the
+            // assignee changes, so the objects of the page keep the rights they had.
+            document.getAuthors().setOriginalMetadataAuthor(author);
             context.getWiki().saveDocument(document, "Set assignee from the external user mapping", true, context);
             return true;
         } catch (XWikiException e) {
