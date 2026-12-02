@@ -120,11 +120,15 @@
   #end
 #end
 #if (!$editing)
-{{html wiki="true" clean="false"}}
+## Only the statuses having a next step message display one.
+#set ($nextStepKey = "securityadvisoryapplication.sheet.nextstep.$!object.getValue('status')")
+#if ($services.localization.get($nextStepKey))
+{{html clean="false"}}
 &lt;div class="box infomessage"&gt;
-$services.localization.render("securityadvisoryapplication.sheet.nextstep.${object.getValue('status')}")
+$escapetool.xml($services.localization.render($nextStepKey))
 &lt;/div&gt;
 {{/html}}
+#end
 
 ## Not parsed as wiki syntax: it would turn the URLs of the links to the external users profiles into links of their own.
 {{html clean="false"}}
