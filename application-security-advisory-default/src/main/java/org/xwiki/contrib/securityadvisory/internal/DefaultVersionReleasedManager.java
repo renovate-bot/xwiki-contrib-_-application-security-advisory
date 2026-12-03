@@ -41,6 +41,8 @@ import org.xwiki.contrib.securityadvisory.SecurityAdvisoryException;
 import org.xwiki.contrib.securityadvisory.VersionReleasedManager;
 import org.xwiki.extension.ExtensionId;
 import org.xwiki.extension.repository.ExtensionRepositoryManager;
+import org.xwiki.model.reference.DocumentReference;
+import org.xwiki.model.reference.SpaceReference;
 import org.xwiki.query.Query;
 import org.xwiki.query.QueryException;
 import org.xwiki.query.QueryManager;
@@ -57,10 +59,24 @@ public class DefaultVersionReleasedManager implements VersionReleasedManager
 {
     static final String RELEASE_NOTE_CLASS = "ReleaseNotes.Code.ReleaseNoteClass";
 
+    /**
+     * The space holding the release notes of the Release Notes application, in one nested space per product and
+     * version (e.g. the {@code 17.10.1} space below {@code ReleaseNotes.Data.XWiki}). Only the release notes located
+     * below it are taken into account to compute the embargo dates.
+     */
+    private static final List<String> RELEASE_NOTES_DATA_SPACE = List.of("ReleaseNotes", "Data");
+
+    /**
+     * The pattern matching the serialized local space reference of the spaces below
+     * {@link #RELEASE_NOTES_DATA_SPACE}.
+     */
+    private static final String RELEASE_NOTES_DATA_SPACE_PATTERN = String.join(".", RELEASE_NOTES_DATA_SPACE) + ".%";
+
     private static final String XWIKI_PRODUCT = "XWiki";
 
     private static final String VERSION = "version";
     private static final String PRODUCT = "product";
+    private static final String SPACE = "space";
 
     private static final List<String> XWIKI_CORE_MODULES = List.of(
         "org.xwiki.commons",
@@ -159,7 +175,23 @@ public class DefaultVersionReleasedManager implements VersionReleasedManager
     }
 
     /**
-     * Retrieve the release date of the given version.
+     * Check if the given document is located where the Release Notes application stores the release notes, i.e.
+     * strictly below the {@code ReleaseNotes.Data} space.
+     *
+     * @param documentReference the reference of the document holding a release note
+     * @return {@code true} if the release note held by the document is taken into account to compute the embargo
+     *     dates
+     */
+    static boolean isReleaseNotesDataLocation(DocumentReference documentReference)
+    {
+        List<String> spaceNames = documentReference.getSpaceReferences().stream().map(SpaceReference::getName).toList();
+        return spaceNames.size() > RELEASE_NOTES_DATA_SPACE.size()
+            && spaceNames.subList(0, RELEASE_NOTES_DATA_SPACE.size()).equals(RELEASE_NOTES_DATA_SPACE);
+    }
+
+    /**
+     * Retrieve the release date of the given version, only looking at the release notes of the Release Notes
+     * application (see {@link #isReleaseNotesDataLocation(DocumentReference)}).
      *
      * @param product the product for which to retrieve the release date
      * @param version the version for which to retrieve the release date
@@ -169,11 +201,13 @@ public class DefaultVersionReleasedManager implements VersionReleasedManager
     private Date getReleaseDateFromReleaseNotes(String product, String version) throws SecurityAdvisoryException
     {
         String statement = String.format("select objRelease.date from Document doc, doc.object(%s) as objRelease "
-                + "where objRelease.released=1 and objRelease.version=:version and objRelease.product=:product",
+                + "where doc.space like :space and objRelease.released=1 and objRelease.version=:version "
+                + "and objRelease.product=:product",
             RELEASE_NOTE_CLASS);
         try {
             Query query = this.queryManager
                 .createQuery(statement, Query.XWQL)
+                .bindValue(SPACE, RELEASE_NOTES_DATA_SPACE_PATTERN)
                 .bindValue(VERSION, version)
                 .bindValue(PRODUCT, product);
 

@@ -37,6 +37,7 @@ import org.xwiki.contrib.securityadvisory.SecurityAdvisoryException;
 import org.xwiki.contrib.securityadvisory.VersionReleasedManager;
 import org.xwiki.extension.ExtensionId;
 import org.xwiki.extension.repository.ExtensionRepositoryManager;
+import org.xwiki.model.reference.DocumentReference;
 import org.xwiki.query.Query;
 import org.xwiki.query.QueryManager;
 import org.xwiki.test.LogLevel;
@@ -157,8 +158,35 @@ class DefaultVersionReleasedManagerTest
             advisory.getVulnerablePackages().get(0).dateOfLatestRelease().get());
         assertEquals(List.of("15.10", "16.4.0"), advisory.getVulnerablePackages().get(0).releasedVersions());
         verify(releaseDateQuery, times(2)).bindValue(anyString(), eq("XWiki"));
+        // Only the release notes of the Release Notes application are taken into account.
+        verify(releaseDateQuery, times(2)).bindValue("space", "ReleaseNotes.Data.%");
         verify(releaseDateQuery).bindValue(anyString(), eq("15.10"));
         verify(releaseDateQuery).bindValue(anyString(), eq("16.4.0"));
+    }
+
+    @Test
+    void isReleaseNotesDataLocation()
+    {
+        assertTrue(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("xwiki", List.of("ReleaseNotes", "Data", "XWiki", "17.10.1"), "WebHome")));
+        assertTrue(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("subwiki", List.of("ReleaseNotes", "Data", "XWiki"), "17.10.1")));
+
+        // The release notes space itself.
+        assertFalse(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("xwiki", List.of("ReleaseNotes", "Data"), "WebHome")));
+        assertFalse(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("xwiki", List.of("ReleaseNotes"), "Data")));
+        // Spaces whose serialized reference starts like the release notes space.
+        assertFalse(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("xwiki", List.of("ReleaseNotes.Data", "XWiki"), "WebHome")));
+        assertFalse(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("xwiki", List.of("ReleaseNotes", "Data.XWiki"), "WebHome")));
+        // Release notes located anywhere else.
+        assertFalse(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("xwiki", List.of("Sandbox", "ReleaseNotes", "Data", "XWiki"), "WebHome")));
+        assertFalse(DefaultVersionReleasedManager.isReleaseNotesDataLocation(
+            new DocumentReference("xwiki", List.of("Sandbox"), "WebHome")));
     }
 
     @Test

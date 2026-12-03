@@ -120,6 +120,11 @@ class SecurityAdvisoryIT
 
     private static final LocalDate LAST_RELEASE_DATE = LocalDate.of(2020, 3, 15);
 
+    /**
+     * The release date of a release note located outside of the Release Notes application data.
+     */
+    private static final LocalDate OTHER_RELEASE_DATE = LocalDate.of(2001, 2, 1);
+
     private static final String ADVISORY_TITLE = "Remote code execution in the test module";
 
     private static final String RECENT_ADVISORY_TITLE = "Recently patched advisory";
@@ -175,11 +180,23 @@ class SecurityAdvisoryIT
     @Order(2)
     void releasePatchedVersions(TestUtils setup, TestReference testReference) throws Exception
     {
-        DocumentReference firstReleaseNote = createReleaseNote(setup, testReference, FIRST_PATCHED_VERSION);
-        DocumentReference lastReleaseNote = createReleaseNote(setup, testReference, LAST_PATCHED_VERSION);
+        // The release notes located outside of the Release Notes application data are ignored.
+        for (String patchedVersion : List.of(FIRST_PATCHED_VERSION, LAST_PATCHED_VERSION)) {
+            DocumentReference otherReleaseNote = createReleaseNote(setup,
+                new DocumentReference("ReleaseNote " + patchedVersion, testReference.getLastSpaceReference()),
+                patchedVersion);
+            release(setup, otherReleaseNote, OTHER_RELEASE_DATE);
+        }
+        SecurityAdvisoryViewPage advisoryPage = SecurityAdvisoryViewPage.gotoPage(advisoryReference);
+        assertEquals(Map.of(FIRST_PATCHED_VERSION, false, LAST_PATCHED_VERSION, false),
+            advisoryPage.getPatchedVersions(PACKAGE_ID));
+        assertEquals(Optional.empty(), advisoryPage.getEmbargoDate());
+
+        DocumentReference firstReleaseNote = createReleaseNote(setup, FIRST_PATCHED_VERSION);
+        DocumentReference lastReleaseNote = createReleaseNote(setup, LAST_PATCHED_VERSION);
 
         release(setup, firstReleaseNote, FIRST_RELEASE_DATE);
-        SecurityAdvisoryViewPage advisoryPage = SecurityAdvisoryViewPage.gotoPage(advisoryReference);
+        advisoryPage = SecurityAdvisoryViewPage.gotoPage(advisoryReference);
         assertEquals(Map.of(FIRST_PATCHED_VERSION, true, LAST_PATCHED_VERSION, false),
             advisoryPage.getPatchedVersions(PACKAGE_ID));
         // The embargo date is computed only once all the patched versions are released.
@@ -211,7 +228,7 @@ class SecurityAdvisoryIT
         recentAdvisory.withProperties(property("status", ANNOUNCED.name()), property("computeEmbargo", 1));
         setup.rest().add(recentAdvisory);
         addImpactedPackage(setup, recentAdvisoryReference, PACKAGE_ID, List.of(), recentPatchedVersion);
-        release(setup, createReleaseNote(setup, testReference, recentPatchedVersion), recentReleaseDate);
+        release(setup, createReleaseNote(setup, recentPatchedVersion), recentReleaseDate);
 
         new SecurityAdvisorySchedulerJobs().triggerDisclosableComputation();
 
@@ -330,13 +347,20 @@ class SecurityAdvisoryIT
     }
 
     /**
-     * Create the release note of a version that is not released yet.
+     * Create the release note of a version that is not released yet, where the Release Notes application stores it.
      */
-    private static DocumentReference createReleaseNote(TestUtils setup, TestReference testReference, String version)
+    private static DocumentReference createReleaseNote(TestUtils setup, String version) throws Exception
+    {
+        return createReleaseNote(setup,
+            new DocumentReference("xwiki", List.of("ReleaseNotes", "Data", PRODUCT, version), "WebHome"), version);
+    }
+
+    /**
+     * Create, in the given document, the release note of a version that is not released yet.
+     */
+    private static DocumentReference createReleaseNote(TestUtils setup, DocumentReference releaseNote, String version)
         throws Exception
     {
-        DocumentReference releaseNote =
-            new DocumentReference("ReleaseNote " + version, testReference.getLastSpaceReference());
         setup.rest().savePage(releaseNote, "", PRODUCT + " " + version);
         Object releaseNoteObject = setup.rest().object(releaseNote, RELEASE_NOTE_CLASS);
         releaseNoteObject.withProperties(property("product", PRODUCT), property("version", version),

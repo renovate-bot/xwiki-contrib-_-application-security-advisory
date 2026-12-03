@@ -20,6 +20,8 @@
 package org.xwiki.contrib.securityadvisory.internal;
 
 import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
 
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -29,9 +31,11 @@ import org.slf4j.Logger;
 import org.xwiki.component.annotation.Component;
 import org.xwiki.contrib.securityadvisory.SecurityAdvisoriesManager;
 import org.xwiki.contrib.securityadvisory.SecurityAdvisoryException;
+import org.xwiki.model.reference.LocalDocumentReference;
 import org.xwiki.observation.AbstractEventListener;
 import org.xwiki.observation.event.Event;
 
+import com.xpn.xwiki.doc.XWikiDocument;
 import com.xpn.xwiki.internal.event.XObjectUpdatedEvent;
 import com.xpn.xwiki.objects.BaseObjectReference;
 
@@ -47,6 +51,11 @@ import com.xpn.xwiki.objects.BaseObjectReference;
 public class VersionReleasedListener extends AbstractEventListener
 {
     static final String NAME = "VersionReleasedListener";
+
+    private static final LocalDocumentReference RELEASE_NOTE_CLASS_REFERENCE =
+        new LocalDocumentReference(List.of("ReleaseNotes", "Code"), "ReleaseNoteClass");
+
+    private static final String RELEASED = "released";
 
     @Inject
     private SecurityAdvisoriesManager securityAdvisoriesManager;
@@ -66,10 +75,27 @@ public class VersionReleasedListener extends AbstractEventListener
     @Override
     public void onEvent(Event event, Object source, Object data)
     {
+        // The release notes located elsewhere are ignored when computing the embargo dates: no need to recompute them.
+        XWikiDocument document = (XWikiDocument) source;
+        if (!DefaultVersionReleasedManager.isReleaseNotesDataLocation(document.getDocumentReference())) {
+            if (isReleased(document)) {
+                this.logger.warn("The release note of [{}] is ignored when computing the embargo dates of the security "
+                    + "advisories since it's not located below the [ReleaseNotes.Data] space.",
+                    document.getDocumentReference());
+            }
+            return;
+        }
         try {
             this.securityAdvisoriesManager.computeEmbargoDates();
         } catch (SecurityAdvisoryException e) {
             this.logger.error("Error when computing embargo dates", e);
         }
+    }
+
+    private boolean isReleased(XWikiDocument document)
+    {
+        return document.getXObjects(RELEASE_NOTE_CLASS_REFERENCE).stream()
+            .filter(Objects::nonNull)
+            .anyMatch(releaseNote -> releaseNote.getIntValue(RELEASED) == 1);
     }
 }
