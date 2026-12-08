@@ -25,8 +25,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.xwiki.bridge.event.DocumentUpdatedEvent;
 import org.xwiki.model.reference.DocumentReference;
+import org.xwiki.security.authorization.AuthorizationManager;
+import org.xwiki.security.authorization.Right;
+import org.xwiki.test.annotation.ComponentList;
 import org.xwiki.test.junit5.mockito.InjectMockComponents;
 import org.xwiki.test.junit5.mockito.MockComponent;
+import org.xwiki.user.UserReference;
+import org.xwiki.user.UserReferenceResolver;
 import org.xwiki.user.UserReferenceSerializer;
 
 import com.xpn.xwiki.doc.XWikiDocument;
@@ -38,6 +43,8 @@ import com.xpn.xwiki.test.reference.ReferenceComponentList;
 import jakarta.inject.Named;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -49,9 +56,14 @@ import static org.mockito.Mockito.when;
  */
 @OldcoreTest
 @ReferenceComponentList
+@ComponentList(ExternalUserMappingStore.class)
 class ExternalUserMappingListenerTest
 {
     private static final DocumentReference ADMIN = new DocumentReference("xwiki", "XWiki", "Admin");
+
+    private static final DocumentReference EDITOR = new DocumentReference("xwiki", "XWiki", "Editor");
+
+    private static final List<String> EXTERNAL_USERS_SPACE = List.of("SecurityAdvisoryApplication", "ExternalUsers");
 
     @InjectMockComponents
     private ExternalUserMappingListener listener;
@@ -63,19 +75,44 @@ class ExternalUserMappingListenerTest
     @Named("document")
     private UserReferenceSerializer<DocumentReference> userReferenceSerializer;
 
+    @MockComponent
+    @Named("document")
+    private UserReferenceResolver<DocumentReference> userReferenceResolver;
+
+    @MockComponent
+    private UserPropertyConverter userPropertyConverter;
+
+    @MockComponent
+    private AuthorizationManager authorizationManager;
+
     @InjectMockitoOldcore
     private MockitoOldcore oldcore;
+
+    private UserReference adminUser;
+
+    private UserReference editorUser;
 
     @BeforeEach
     void setUp()
     {
-        when(this.userReferenceSerializer.serialize(any())).thenReturn(ADMIN);
+        this.adminUser = mock(UserReference.class);
+        this.editorUser = mock(UserReference.class);
+        when(this.userReferenceSerializer.serialize(this.adminUser)).thenReturn(ADMIN);
+        when(this.userReferenceSerializer.serialize(this.editorUser)).thenReturn(EDITOR);
+        when(this.authorizationManager.hasAccess(eq(Right.ADMIN), eq(ADMIN), any())).thenReturn(true);
     }
 
     private XWikiDocument mappingDocument(String user) throws Exception
     {
-        XWikiDocument document = new XWikiDocument(
-            new DocumentReference("xwiki", List.of("SecurityAdvisoryApplication", "ExternalUsers"), "github-42"));
+        return mappingDocument(user, new DocumentReference("xwiki", EXTERNAL_USERS_SPACE, "github-42"),
+            this.adminUser);
+    }
+
+    private XWikiDocument mappingDocument(String user, DocumentReference reference, UserReference author)
+        throws Exception
+    {
+        XWikiDocument document = new XWikiDocument(reference);
+        document.getAuthors().setEffectiveMetadataAuthor(author);
         if (user != null) {
             document.newXObject(ExternalUserMappingClassMandatoryDocumentInitializer.CLASS_REFERENCE,
                 this.oldcore.getXWikiContext())
@@ -114,6 +151,31 @@ class ExternalUserMappingListenerTest
         save(mappingDocument(""), mappingDocument(""));
         save(mappingDocument("XWiki.alice"), mappingDocument(""));
         save(mappingDocument(null), mappingDocument(null));
+
+        verify(this.jobManager, never()).startResolution(any());
+    }
+
+    @Test
+    void ignoreMappingOutsideExternalUsersSpace() throws Exception
+    {
+        DocumentReference reference = new DocumentReference("xwiki", "Sandbox", "WebHome");
+        save(mappingDocument("", reference, this.adminUser), mappingDocument("XWiki.alice", reference,
+            this.adminUser));
+        // A space nested in the external users space is not the external users space.
+        reference = new DocumentReference("xwiki", List.of("SecurityAdvisoryApplication", "ExternalUsers", "Nested"),
+            "github-42");
+        save(mappingDocument("", reference, this.adminUser), mappingDocument("XWiki.alice", reference,
+            this.adminUser));
+
+        verify(this.jobManager, never()).startResolution(any());
+    }
+
+    @Test
+    void ignoreMappingNotSavedByAdministrator() throws Exception
+    {
+        DocumentReference reference = new DocumentReference("xwiki", EXTERNAL_USERS_SPACE, "github-42");
+        save(mappingDocument("", reference, this.editorUser), mappingDocument("XWiki.alice", reference,
+            this.editorUser));
 
         verify(this.jobManager, never()).startResolution(any());
     }

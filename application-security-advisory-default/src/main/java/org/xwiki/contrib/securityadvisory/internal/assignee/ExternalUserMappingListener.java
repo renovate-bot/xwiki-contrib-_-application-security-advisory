@@ -57,6 +57,9 @@ public class ExternalUserMappingListener extends AbstractLocalEventListener
     private AssigneeResolutionJobManager jobManager;
 
     @Inject
+    private ExternalUserMappingStore externalUserMappingStore;
+
+    @Inject
     @Named("document")
     private UserReferenceSerializer<DocumentReference> userReferenceSerializer;
 
@@ -76,7 +79,10 @@ public class ExternalUserMappingListener extends AbstractLocalEventListener
     {
         if (source instanceof XWikiDocument document) {
             String user = getUser(document);
-            if (StringUtils.isNotBlank(user) && !Objects.equals(user, getUser(document.getOriginalDocument()))) {
+            // Only a mapping that is taken into account can change the assignee of an advisory.
+            if (StringUtils.isNotBlank(user) && !Objects.equals(user, getUser(document.getOriginalDocument()))
+                && this.externalUserMappingStore.isTrustedMapping(document))
+            {
                 DocumentReference author =
                     this.userReferenceSerializer.serialize(document.getAuthors().getEffectiveMetadataAuthor());
                 try {

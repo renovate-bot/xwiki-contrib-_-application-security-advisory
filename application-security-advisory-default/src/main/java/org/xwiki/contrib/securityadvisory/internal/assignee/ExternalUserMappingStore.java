@@ -133,6 +133,19 @@ public class ExternalUserMappingStore
     }
 
     /**
+     * @param document a document holding an external user mapping
+     * @return {@code true} if the mapping held by the document is taken into account, i.e. if the document is an
+     *     external user page and was last saved by an administrator
+     * @since 2.3.3
+     */
+    public boolean isTrustedMapping(XWikiDocument document)
+    {
+        DocumentReference reference = document.getDocumentReference();
+        return new SpaceReference(reference.getWikiReference().getName(), SPACE_NAMES)
+            .equals(reference.getLastSpaceReference()) && isAuthoredByAdministrator(document);
+    }
+
+    /**
      * @param externalUser a user of an external system, identified by the hint of the system and their identifier in
      *     it (their login is ignored since it can change)
      * @return the XWiki user mapped to the external user, or {@link Optional#empty()} if there's no mapping, or if the
@@ -145,7 +158,7 @@ public class ExternalUserMappingStore
         Optional<UserReference> result = getObject(document).flatMap(mappingObject -> this.userPropertyConverter
             .resolve(mappingObject.getLargeStringValue(ExternalUserMappingClassMandatoryDocumentInitializer.USER),
                 document.getDocumentReference()));
-        if (result.isPresent() && !isAuthoredByAdministrator(document)) {
+        if (result.isPresent() && !isTrustedMapping(document)) {
             result = Optional.empty();
         }
         return result;
