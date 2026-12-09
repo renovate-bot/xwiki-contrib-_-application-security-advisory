@@ -32,6 +32,7 @@ import javax.inject.Provider;
 import javax.inject.Singleton;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.metaeffekt.core.security.cvss.CvssVector;
 import org.slf4j.Logger;
@@ -47,6 +48,7 @@ import org.xwiki.contrib.securityadvisory.event.AdvisoryImportedEvent;
 import org.xwiki.contrib.securityadvisory.event.AdvisoryImportingEvent;
 import org.xwiki.contrib.securityadvisory.event.AdvisoryStateChangedEvent;
 import org.xwiki.contrib.securityadvisory.event.EmbargoDateComputedEvent;
+import org.xwiki.contrib.securityadvisory.internal.advisorylink.AdvisoryLinkChecker;
 import org.xwiki.contrib.securityadvisory.internal.assignee.ExternalUserClassMandatoryDocumentInitializer;
 import org.xwiki.contrib.securityadvisory.internal.assignee.ExternalUserMappingStore;
 import org.xwiki.contrib.securityadvisory.internal.assignee.UserPropertyConverter;
@@ -109,6 +111,9 @@ public class DefaultSecurityAdvisoriesManager implements SecurityAdvisoriesManag
 
     @Inject
     private DisclosedAdvisoryPublisher disclosedAdvisoryPublisher;
+
+    @Inject
+    private AdvisoryLinkChecker advisoryLinkChecker;
 
     @Inject
     private Logger logger;
@@ -427,16 +432,13 @@ public class DefaultSecurityAdvisoriesManager implements SecurityAdvisoriesManag
                 return;
             }
 
+            if (document.isNew()) {
+                warnAboutLikelyDuplicates(securityAdvisory);
+            }
             document.setSyntax(CommonMark12SyntaxProvider.MARKDOWN_COMMON_1_2);
             document.setEnforceRequiredRights(true);
             document.setTitle(securityAdvisory.getTitle());
-            DocumentAuthors authors = document.getAuthors();
-            authors.setContentAuthor(securityAdvisory.getAuthor());
-            authors.setEffectiveMetadataAuthor(securityAdvisory.getAuthor());
-            authors.setOriginalMetadataAuthor(securityAdvisory.getAuthor());
-            if (document.isNew()) {
-                authors.setCreator(securityAdvisory.getAuthor());
-            }
+            setAuthors(document, securityAdvisory.getAuthor());
             document.setContent(securityAdvisory.getContent());
             setObjectValues(securityAdvisory, object, newObject);
 
@@ -460,6 +462,38 @@ public class DefaultSecurityAdvisoriesManager implements SecurityAdvisoriesManag
             throw new SecurityAdvisoryException(
                 String.format(ADVISORY_ACCESS_EXCEPTION,
                     securityAdvisory.getHolderReference()), e);
+        }
+    }
+
+    private static void setAuthors(XWikiDocument document, UserReference author)
+    {
+        DocumentAuthors authors = document.getAuthors();
+        authors.setContentAuthor(author);
+        authors.setEffectiveMetadataAuthor(author);
+        authors.setOriginalMetadataAuthor(author);
+        if (document.isNew()) {
+            authors.setCreator(author);
+        }
+    }
+
+    /**
+     * The entries whose advisory link is wrong cannot be matched with their advisory: warn when one of them might hold
+     * the advisory imported in a new entry, so that an administrator can merge them. The likely duplicates are only
+     * reported: failing to look for them must not stop the import.
+     */
+    private void warnAboutLikelyDuplicates(SecurityAdvisory securityAdvisory)
+    {
+        try {
+            List<DocumentReference> likelyDuplicates = this.advisoryLinkChecker.getLikelyDuplicates(
+                securityAdvisory.getHolderReference(), securityAdvisory.getTitle(), securityAdvisory.getAdvisoryLink());
+            if (!likelyDuplicates.isEmpty()) {
+                this.logger.warn("The advisory [{}] is imported in the new entry [{}], but it might already be held by "
+                    + "{}, whose advisory link doesn't identify it: they should be merged.",
+                    securityAdvisory.getAdvisoryLink(), securityAdvisory.getHolderReference(), likelyDuplicates);
+            }
+        } catch (SecurityAdvisoryException e) {
+            this.logger.warn("Failed to look for the entries that might already hold the advisory [{}]: [{}].",
+                securityAdvisory.getAdvisoryLink(), ExceptionUtils.getRootCauseMessage(e));
         }
     }
 
@@ -647,6 +681,56 @@ public class DefaultSecurityAdvisoriesManager implements SecurityAdvisoriesManag
             throw new SecurityAdvisoryException(
                 String.format("Error when searching advisory with URL [%s]", externalAdvisoryURL), e);
         }
+        if (result.isEmpty()) {
+            result = findExistingAdvisoryByGhsaId(externalAdvisoryURL);
+        }
+        if (result.isPresent()) {
+            warnAboutDuplicates(result.get().getHolderReference(), externalAdvisoryURL);
+        }
+        return result;
+    }
+
+    /**
+     * The duplicates are only reported: failing to look for them must not stop the import.
+     */
+    private void warnAboutDuplicates(DocumentReference holderReference, String externalAdvisoryURL)
+    {
+        try {
+            List<DocumentReference> duplicates =
+                this.advisoryLinkChecker.getDuplicates(holderReference, externalAdvisoryURL);
+            if (!duplicates.isEmpty()) {
+                this.logger.warn("The advisory [{}] imported in [{}] is also held by {}: they should be merged.",
+                    externalAdvisoryURL, holderReference, duplicates);
+            }
+        } catch (SecurityAdvisoryException e) {
+            this.logger.warn("Failed to look for the other entries holding the advisory [{}]: [{}].",
+                externalAdvisoryURL, ExceptionUtils.getRootCauseMessage(e));
+        }
+    }
+
+    /**
+     * Look for an entry holding the advisory under another link, e.g. a link written by hand with a trailing slash, or
+     * a page named after the GHSA identifier whose link is wrong. That entry is updated by the import instead of
+     * creating a second entry for the same advisory, and its link is then replaced by the one of the advisory.
+     */
+    private Optional<SecurityAdvisory> findExistingAdvisoryByGhsaId(String externalAdvisoryURL)
+        throws SecurityAdvisoryException
+    {
+        Optional<String> ghsaId = AdvisoryLinkChecker.getGhsaId(externalAdvisoryURL);
+        if (ghsaId.isEmpty()) {
+            return Optional.empty();
+        }
+        List<DocumentReference> entries = this.advisoryLinkChecker.getEntries(ghsaId.get());
+        Optional<SecurityAdvisory> result = Optional.empty();
+        for (DocumentReference entry : entries) {
+            result = loadActiveAdvisory(entry);
+            if (result.isPresent()) {
+                break;
+            }
+        }
+        result.ifPresent(advisory -> this.logger.warn(
+            "The advisory [{}] is imported in [{}], whose advisory link [{}] doesn't match it exactly.",
+            externalAdvisoryURL, advisory.getHolderReference(), advisory.getAdvisoryLink()));
         return result;
     }
 
