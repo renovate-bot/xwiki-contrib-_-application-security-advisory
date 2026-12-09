@@ -200,6 +200,30 @@ $escapetool.xml($services.localization.render($nextStepKey))
     &lt;dd&gt;$doc.display('advisoryLink')&lt;/dd&gt;
     &lt;dt #if (!$editing &amp;&amp; $hasEdit)
         class="editableProperty"
+        data-property="$escapetool.xml($services.model.serialize($object.getPropertyReference('cveId')))"
+        data-property-type="object"#end&gt;
+      &lt;label#if ($editing) for="SecurityAdvisoryApplication.Code.SecurityAdvisoryApplicationClass_0_cveId"#end&gt;
+        $escapetool.xml($doc.displayPrettyName('cveId', false, false))
+      &lt;/label&gt;
+      &lt;span class="xHint"&gt;
+        $escapetool.xml($services.localization.render('SecurityAdvisoryApplication.Code.SecurityAdvisoryApplicationClass_cveId_hint'))
+      &lt;/span&gt;
+    &lt;/dt&gt;
+    &lt;dd&gt;
+    ## Only a value with the format of a CVE identifier is put in a link to its CVE record. The link is written in wiki
+    ## syntax since this HTML is parsed as wiki syntax, which would turn the URL of an HTML link into a link of its own:
+    ## the URL is escaped for it, and the label twice since it is parsed again once split from the URL.
+    #set ($cveId = "$!object.getValue('cveId')")
+    #if (!$editing &amp;&amp; $cveId.matches('CVE-\d{4}-\d{4,}'))
+      #set ($cveLabel = $services.rendering.escape($services.rendering.escape($cveId, 'xwiki/2.1'), 'xwiki/2.1'))
+      #set ($cveURL = "https://www.cve.org/CVERecord?id=$escapetool.url($cveId)")
+      [[$cveLabel&gt;&gt;$services.rendering.escape($cveURL, 'xwiki/2.1')]]
+    #else
+      $doc.display('cveId')
+    #end
+    &lt;/dd&gt;
+    &lt;dt #if (!$editing &amp;&amp; $hasEdit)
+        class="editableProperty"
         data-property="$escapetool.xml($services.model.serialize($object.getPropertyReference('computeEmbargo')))"
         data-property-type="object"#end&gt;
       &lt;label#if ($editing) for="SecurityAdvisoryApplication.Code.SecurityAdvisoryApplicationClass_0_computeEmbargo"#end&gt;
