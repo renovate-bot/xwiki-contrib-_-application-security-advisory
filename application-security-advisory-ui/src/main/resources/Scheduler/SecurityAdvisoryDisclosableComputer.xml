@@ -138,13 +138,13 @@
       </status>
     </class>
     <property>
-      <contextDatabase/>
+      <contextDatabase>xwiki</contextDatabase>
     </property>
     <property>
-      <contextLang/>
+      <contextLang>en</contextLang>
     </property>
     <property>
-      <contextUser/>
+      <contextUser>XWiki.Admin</contextUser>
     </property>
     <property>
       <cron>0 0 12 * * ?</cron>
